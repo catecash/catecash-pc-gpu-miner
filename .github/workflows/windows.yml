@@ -1,0 +1,41 @@
+name: Windows build
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-opencl-headers
+            mingw-w64-ucrt-x86_64-opencl-icd
+      - name: Compile Windows OpenCL solver
+        shell: msys2 {0}
+        run: |
+          python build-kernel.py gcc
+          gcc -O2 -std=gnu11 -Wno-deprecated-declarations -DCL_USE_DEPRECATED_OPENCL_1_2_APIS -o sa-solver.exe solver/main.c solver/blake.c solver/sha256.c -lOpenCL -lbcrypt
+          ./sa-solver.exe --help
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check controller
+        shell: pwsh
+        run: py -3 -m unittest discover -s tests -p 'test_*.py'
+      - name: Package GUI
+        shell: pwsh
+        run: .\build-app.ps1
+      - name: Check packaged worker starts
+        shell: pwsh
+        run: .\dist\CatecashMiner\CatecashWorker.exe preflight.py --help
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CatecashMiner-Windows
+          path: dist/CatecashMiner/

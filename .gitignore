@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+build/
+dist/
+solver/_kernel.h
+sa-solver.exe
+catecash-template-helper.exe
+*.log
+*.cookie
+.env*
+settings.json
