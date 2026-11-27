@@ -9,4 +9,7 @@ $worker = Resolve-Path '.\dist\CatecashWorker.exe'
 py -3 -m PyInstaller --noconfirm --clean --onedir --windowed --name CatecashMiner --add-binary 'sa-solver.exe;.' app.py
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Copy-Item $worker '.\dist\CatecashMiner\CatecashWorker.exe'
+if (Test-Path '.\catecash-template-helper.exe') {
+    Copy-Item '.\catecash-template-helper.exe' '.\dist\CatecashMiner\catecash-template-helper.exe'
+}
 Write-Host 'Application: dist\CatecashMiner\CatecashMiner.exe'

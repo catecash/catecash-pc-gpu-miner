@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import sys
 
 
 PREFIXES = {
@@ -70,7 +71,8 @@ def replace_payout(coinbase_hex, script):
 
 
 def roots(template, coinbase_hex):
-    helper = Path(__file__).resolve().parent / "catecash-template-helper"
+    helper_directory = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+    helper = helper_directory / ("catecash-template-helper.exe" if sys.platform == "win32" else "catecash-template-helper")
     if not helper.is_file():
         raise FileNotFoundError("template-helper is missing; build the miner first")
     request = {

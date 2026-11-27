@@ -12,9 +12,11 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 from preflight import NETWORKS
+from template_work import payout_script
 
 ROOT = Path(__file__).resolve().parent
 SOLVER = ROOT / "sa-solver.exe"
+HELPER = (ROOT.parent if getattr(sys, "frozen", False) else ROOT) / "catecash-template-helper.exe"
 DEVICE = re.compile(r"^\s*ID (\d+): (.+)$")
 
 
@@ -41,9 +43,11 @@ class MinerApp:
         self.network = tk.StringVar(value=config.get("network", "catecash-devnet"))
         self.rpc_url = tk.StringVar(value=config.get("rpc_url", "http://127.0.0.1:34342"))
         self.cookie = tk.StringVar(value=config.get("cookie", ""))
+        self.payout_address = tk.StringVar(value=config.get("payout_address", ""))
         self.device = tk.StringVar(value=config.get("device", ""))
         self.duty = tk.IntVar(value=config.get("duty", 50))
         self.status = tk.StringVar(value="Ready")
+        self.keep_latest_in_view = tk.BooleanVar(value=config.get("keep_latest_in_view", True))
         self.build()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.root.after(100, self.poll_events)
@@ -59,8 +63,9 @@ class MinerApp:
         self.config_path.parent.mkdir(parents=True, exist_ok=True)
         self.config_path.write_text(json.dumps({
             "network": self.network.get(), "rpc_url": self.rpc_url.get().strip(),
-            "cookie": self.cookie.get().strip(), "device": self.device.get(),
-            "duty": self.duty.get(),
+            "cookie": self.cookie.get().strip(), "payout_address": self.payout_address.get().strip(),
+            "device": self.device.get(), "duty": self.duty.get(),
+            "keep_latest_in_view": self.keep_latest_in_view.get(),
         }, indent=2), encoding="utf-8")
 
     def build(self):
@@ -81,30 +86,54 @@ class MinerApp:
         ttk.Label(frame, text="GPU duty cycle").grid(row=5, column=0, sticky="w")
         ttk.Scale(frame, from_=10, to=100, variable=self.duty, orient="horizontal").grid(row=5, column=1, sticky="ew")
         ttk.Label(frame, textvariable=self.duty).grid(row=5, column=2, sticky="w")
-        ttk.Label(frame, text="Set the payout address on your Catecash Zebra node. The miner does not store wallet keys.", wraplength=740).grid(row=6, column=0, columnspan=3, sticky="w", pady=(10, 8))
+        ttk.Label(frame, text="Payout override").grid(row=6, column=0, sticky="w")
+        ttk.Entry(frame, textvariable=self.payout_address).grid(row=6, column=1, columnspan=2, sticky="ew")
+        ttk.Label(frame, text="Optional. Leave blank to use the node's payout address. Override requires catecash-template-helper.exe.", wraplength=740).grid(row=7, column=0, columnspan=3, sticky="w", pady=(4, 8))
         buttons = ttk.Frame(frame)
-        buttons.grid(row=7, column=0, columnspan=3, sticky="ew", pady=8)
+        buttons.grid(row=8, column=0, columnspan=3, sticky="ew", pady=8)
         self.test_button = ttk.Button(buttons, text="Test RPC", command=lambda: self.launch("preflight.py"))
         self.test_button.pack(side="left")
         self.start_button = ttk.Button(buttons, text="Start Mining", command=lambda: self.launch("solo.py"))
         self.start_button.pack(side="left", padx=8)
         self.stop_button = ttk.Button(buttons, text="Stop", command=self.stop, state="disabled")
         self.stop_button.pack(side="left")
+        ttk.Button(buttons, text="Save Settings", command=self.save_settings).pack(side="left", padx=8)
         ttk.Label(buttons, textvariable=self.status).pack(side="right")
+        ttk.Checkbutton(frame, text="Keep latest in view", variable=self.keep_latest_in_view,
+                        command=self.update_log_view).grid(row=9, column=0, columnspan=3, sticky="w")
         self.log = scrolledtext.ScrolledText(frame, state="disabled", height=18, font=("Consolas", 10))
-        self.log.grid(row=8, column=0, columnspan=3, sticky="nsew")
+        self.log.grid(row=10, column=0, columnspan=3, sticky="nsew")
         frame.columnconfigure(1, weight=1)
-        frame.rowconfigure(8, weight=1)
-        for row in (1, 2, 3, 4, 5):
+        frame.rowconfigure(10, weight=1)
+        for row in (1, 2, 3, 4, 5, 6):
             frame.rowconfigure(row, pad=7)
 
     def append(self, line):
         self.log.configure(state="normal")
-        self.log.insert("end", line + "\n")
+        if not self.keep_latest_in_view.get():
+            self.log.mark_set("view_anchor", "@0,0")
+            self.log.mark_gravity("view_anchor", tk.RIGHT)
+        self.log.insert("1.0", line + "\n")
         if int(self.log.index("end-1c").split(".")[0]) > 600:
-            self.log.delete("1.0", "100.0")
-        self.log.see("end")
+            self.log.delete("601.0", "end")
+        if self.keep_latest_in_view.get():
+            self.log.see("1.0")
+        else:
+            self.log.yview("view_anchor")
+            self.log.mark_unset("view_anchor")
         self.log.configure(state="disabled")
+
+    def update_log_view(self):
+        if self.keep_latest_in_view.get():
+            self.log.see("1.0")
+
+    def save_settings(self):
+        try:
+            self.save_config()
+        except OSError as error:
+            messagebox.showerror("Could not save settings", str(error))
+            return
+        self.status.set("Settings saved")
 
     def choose_cookie(self):
         path = filedialog.askopenfilename(title="Select the Zebra RPC cookie", filetypes=[("All files", "*.*")])
@@ -143,9 +172,22 @@ class MinerApp:
         if not url:
             messagebox.showerror("RPC URL required", "Enter the Catecash Zebra RPC URL.")
             return
+        payout_address = self.payout_address.get().strip()
+        if payout_address:
+            try:
+                payout_script(payout_address, self.network.get())
+            except ValueError as error:
+                messagebox.showerror("Invalid payout override", str(error))
+                return
+            if not HELPER.is_file():
+                messagebox.showerror("Payout override unavailable",
+                                     "Place catecash-template-helper.exe beside the miner app to use a payout override.")
+                return
         args = ["--rpc-url", url, "--network", self.network.get()]
         if self.cookie.get().strip():
             args += ["--cookie-file", self.cookie.get().strip()]
+        if payout_address:
+            args += ["--payout-address", payout_address]
         if script == "solo.py":
             args += ["--device", self.device.get().split(":", 1)[0], "--intensity", str(int(self.duty.get()))]
         try:
@@ -196,6 +238,11 @@ class MinerApp:
                 self.process.terminate()
 
     def close(self):
+        try:
+            self.save_config()
+        except OSError as error:
+            messagebox.showerror("Could not save settings", str(error))
+            return
         self.stop()
         self.root.destroy()
 
