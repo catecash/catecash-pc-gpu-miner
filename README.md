@@ -1,5 +1,7 @@
 # Catecash PC GPU Miner
 
+[Get started with Codex](CODEX.md): installation, credentials, launch, and monitoring.
+
 Windows desktop solo miner for Catecash Zebra, with a GUI for NVIDIA and AMD GPUs. The solver uses the vendor's OpenCL driver, including NVIDIA GPUs that also support CUDA. It is based on the Catecash macOS GPU miner and Marc Bevand's SILENTARMY Equihash (200,9) solver. See `LICENSE.upstream` for the solver license.
 
 The app obtains templates through `getblocktemplate`, verifies candidate hashes, asks the node to check block proposals, and submits accepted candidates through `submitblock`. It supports Catecash devnet, testnet, and mainnet. Mining uses the transparent P2PKH address configured on your Catecash Zebra node by default. An optional payout override rewrites the coinbase payout when `catecash-template-helper.exe` is available; keep your wallet's private key outside the miner.
